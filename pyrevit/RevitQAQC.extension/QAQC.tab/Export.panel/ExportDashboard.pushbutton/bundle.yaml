@@ -1,0 +1,7 @@
+title: "Export\nDashboard"
+tooltip: >-
+  Audit Revit model health (warnings, rooms, duplicate marks, missing
+  parameters, CAD imports, unplaced views, and sheets) and export a JSON
+  snapshot compatible with the Revit QA/QC web dashboard.
+author: "Fayaz2495"
+context: doc-project

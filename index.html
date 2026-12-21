@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Revit QA/QC Dashboard — BIM Model Health &amp; pyRevit Exporter</title>
+  <meta name="description" content="Browser-based Autodesk Revit QA/QC model health dashboard with drag-and-drop JSON/CSV import, sheet compliance checks, and a matching pyRevit exporter extension.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f5cd9'/%3E%3Cpath d='M16 7L7 11.5 16 16l9-4.5L16 7zM7 20.5L16 25l9-4.5M7 16l9 4.5 9-4.5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 id="projectTitle">Revit QA/QC Dashboard</h1>
+          <div class="brand-meta">
+            <span id="modelNameLabel" class="mono">model.rvt</span>
+            <span class="dot" aria-hidden="true"></span>
+            <span id="revitVersionLabel">Revit 2025</span>
+            <span class="dot" aria-hidden="true"></span>
+            <span id="exportDateLabel">Sample snapshot</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <input id="fileInput" type="file" accept=".json,.csv" class="sr-only" aria-label="Import JSON or CSV report">
+        <button id="importBtn" class="btn btn-primary" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Import JSON / CSV
+        </button>
+        <button id="exportCsvBtn" class="btn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export CSV
+        </button>
+        <button id="themeToggleBtn" class="btn btn-icon" type="button" aria-label="Toggle color theme" title="Toggle color theme"></button>
+      </div>
+    </div>
+
+    <div class="tabs-bar">
+      <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+        <button id="tabBtnOverview" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="tab-overview" data-tab="overview">Overview</button>
+        <button id="tabBtnIssues" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-issues" data-tab="issues">
+          Issues Explorer <span id="issuesTabCount" class="tab-count mono">0</span>
+        </button>
+        <button id="tabBtnSheets" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-sheets" data-tab="sheets">
+          Sheets &amp; Views <span id="sheetsTabCount" class="tab-count mono">0</span>
+        </button>
+        <button id="tabBtnExporter" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-exporter" data-tab="exporter">pyRevit Exporter</button>
+      </nav>
+      <span id="sourceSummaryLabel" class="data-source-label mono">0 elements audited</span>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- Global Filter Bar -->
+    <section id="globalFilterBar" class="filter-bar" aria-label="Filters">
+      <div class="filter-group">
+        <div class="search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="searchInput" class="input" type="search" placeholder="Search element ID, rule, family, sheet…" aria-label="Search findings">
+        </div>
+        <select id="filterDiscipline" class="select" aria-label="Filter by discipline">
+          <option value="All">All Disciplines</option>
+        </select>
+        <select id="filterLevel" class="select" aria-label="Filter by level">
+          <option value="All">All Levels</option>
+        </select>
+        <select id="filterCategory" class="select" aria-label="Filter by category">
+          <option value="All">All Categories</option>
+        </select>
+        <div class="severity-pills" role="group" aria-label="Filter by severity">
+          <button class="pill-btn active" type="button" data-severity="All">All</button>
+          <button class="pill-btn" type="button" data-severity="Critical">Critical</button>
+          <button class="pill-btn" type="button" data-severity="Warning">Warning</button>
+          <button class="pill-btn" type="button" data-severity="Info">Info</button>
+        </div>
+      </div>
+      <button id="resetFiltersBtn" class="btn btn-ghost btn-sm" type="button">Reset filters</button>
+    </section>
+
+    <!-- Tab: Overview -->
+    <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabBtnOverview">
+      <div class="kpi-grid">
+        <article class="card kpi-card kpi-score-card">
+          <div class="score-ring" aria-label="Model health score">
+            <svg viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="32" fill="none" stroke="var(--surface-hover)" stroke-width="8"/>
+              <circle id="scoreRingFill" cx="40" cy="40" r="32" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>
+            </svg>
+            <div id="scoreRingValue" class="score-ring-value mono">—</div>
+          </div>
+          <div>
+            <div class="kpi-label">Health Score</div>
+            <div style="margin-top:6px"><span id="scoreGradeBadge" class="badge badge-info">—</span></div>
+            <div id="scoreSubText" class="kpi-sub" style="margin-top:6px">Loading snapshot…</div>
+          </div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Critical Issues</div>
+          <div id="kpiCritical" class="kpi-value mono">0</div>
+          <div id="kpiCriticalSub" class="kpi-sub">0 warnings · 0 info</div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Missing Parameters</div>
+          <div id="kpiMissingParams" class="kpi-value mono">0</div>
+          <div id="kpiMissingSub" class="kpi-sub">Blank required metadata fields</div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Rooms &amp; Marks</div>
+          <div id="kpiRoomDup" class="kpi-value mono">0</div>
+          <div id="kpiRoomDupSub" class="kpi-sub">0 room issues · 0 duplicate marks</div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Unplaced Views</div>
+          <div id="kpiUnplaced" class="kpi-value mono">0</div>
+          <div id="kpiUnplacedSub" class="kpi-sub">From model snapshot</div>
+        </article>
+      </div>
+
+      <div class="charts-grid">
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Issues by Category</h2>
+              <p class="panel-subtitle">Click a bar to cross-filter the dashboard</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="categoryBars" class="bar-list"></div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Severity Breakdown</h2>
+              <p class="panel-subtitle">Distribution across active QA/QC findings</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="donut-layout">
+              <div class="donut-svg-wrap">
+                <svg id="severityDonutSvg" viewBox="0 0 170 170" width="170" height="170" role="img" aria-label="Severity breakdown donut chart"></svg>
+                <div class="donut-center">
+                  <strong id="donutTotalValue" class="mono">0</strong>
+                  <span>Findings</span>
+                </div>
+              </div>
+              <div id="severityLegend" class="legend-list"></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="charts-grid">
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Issues by Discipline</h2>
+              <p class="panel-subtitle">Stacked by Critical, Warning, and Info severity</p>
+            </div>
+          </div>
+          <div class="panel-body" id="disciplineChartWrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Health Score Trend</h2>
+              <p class="panel-subtitle">Historical snapshots from periodic model audits</p>
+            </div>
+          </div>
+          <div class="panel-body" id="trendChartWrap"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Tab: Issues Explorer -->
+    <section id="tab-issues" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnIssues">
+      <div class="card">
+        <div class="panel-header" style="padding-bottom:14px">
+          <div>
+            <h2 class="panel-title">QA/QC Findings</h2>
+            <p class="panel-subtitle">Click any row to inspect details and copy the Revit Element ID</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="issuesTable">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="severity">Severity <span class="sort-arrow">▲</span></th>
+                <th class="sortable" data-sort="elementId">Element ID <span class="sort-arrow">↕</span></th>
+                <th class="sortable" data-sort="category">Category <span class="sort-arrow">↕</span></th>
+                <th class="sortable" data-sort="discipline">Discipline <span class="sort-arrow">↕</span></th>
+                <th class="sortable" data-sort="level">Level <span class="sort-arrow">↕</span></th>
+                <th class="sortable" data-sort="check">Check / Rule <span class="sort-arrow">↕</span></th>
+                <th>Family / Element</th>
+              </tr>
+            </thead>
+            <tbody id="issuesTableBody"></tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span id="tableRangeLabel">Showing 0–0 of 0 issues</span>
+          <div class="pagination">
+            <button id="prevPageBtn" class="btn btn-sm" type="button">Previous</button>
+            <span id="pageIndicator" class="mono">Page 1 / 1</span>
+            <button id="nextPageBtn" class="btn btn-sm" type="button">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Sheets & Views -->
+    <section id="tab-sheets" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnSheets">
+      <div class="mini-kpi-grid">
+        <article class="card kpi-card">
+          <div class="kpi-label">Total Sheets</div>
+          <div id="sheetsTotalKpi" class="kpi-value mono">0</div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">Naming Compliance</div>
+          <div id="sheetsComplianceKpi" class="kpi-value mono">—</div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">Incomplete Title Blocks</div>
+          <div id="sheetsMissingKpi" class="kpi-value mono">0</div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">Placed Views</div>
+          <div id="sheetsViewsKpi" class="kpi-value mono">0</div>
+        </article>
+      </div>
+
+      <div class="card">
+        <div class="panel-header" style="padding-bottom:14px">
+          <div>
+            <h2 class="panel-title">Sheet Register Audit</h2>
+            <p class="panel-subtitle">Validates numbering against <span class="mono">^[A-Z]{1,2}\d{3,4}(?:\.\d+)?$</span> and required title block parameters</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="sheetsTable">
+            <thead>
+              <tr>
+                <th>Sheet No.</th>
+                <th>Sheet Name</th>
+                <th>Discipline</th>
+                <th>Rev.</th>
+                <th>Views</th>
+                <th>Numbering</th>
+                <th>Title Block Metadata</th>
+              </tr>
+            </thead>
+            <tbody id="sheetsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: pyRevit Exporter -->
+    <section id="tab-exporter" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnExporter">
+      <div class="docs-grid">
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Install the pyRevit Exporter Extension</h2>
+              <p class="panel-subtitle">Export live Revit model health snapshots straight to this dashboard</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <ol class="steps-list">
+              <li><strong>Copy the extension folder</strong> from this repository: <span class="mono">pyrevit/RevitQAQC.extension</span>.</li>
+              <li><strong>Paste it into your pyRevit extensions directory</strong> on Windows (or add its parent folder under <em>pyRevit → Settings → Custom Extension Directories</em>).</li>
+              <li><strong>Reload pyRevit</strong> to reveal the <strong>QAQC → Export → Export Dashboard</strong> ribbon button.</li>
+              <li><strong>Run the tool inside any Revit model</strong> — it audits warnings, unplaced/unbounded rooms, duplicate marks, missing parameters, CAD imports, unplaced views, and sheets, then writes a JSON snapshot.</li>
+              <li><strong>Drop the exported JSON file</strong> anywhere on this page (or click <em>Import JSON / CSV</em>). Everything stays in your browser — no files are uploaded to a server.</li>
+            </ol>
+
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy-target="installCmd">Copy</button>
+              <pre id="installCmd">%APPDATA%\pyRevit\Extensions\RevitQAQC.extension</pre>
+            </div>
+
+            <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
+              <button id="downloadSampleJsonBtn" class="btn btn-primary" type="button">Download Sample JSON</button>
+              <a class="btn" href="pyrevit/RevitQAQC.extension/QAQC.tab/Export.panel/ExportDashboard.pushbutton/script.py" target="_blank" rel="noopener">View script.py</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Snapshot JSON Schema (v1.0)</h2>
+              <p class="panel-subtitle">Also accepts flat CSV exports with Severity, Category, ElementId, Check, Message</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="code-block" style="margin-top:0">
+              <button class="copy-btn" type="button" data-copy-target="schemaExample">Copy</button>
+              <pre id="schemaExample">{
+  "schemaVersion": "1.0",
+  "meta": {
+    "projectName": "Project Name",
+    "modelName": "Model_Central.rvt",
+    "revitVersion": "Revit 2025",
+    "exportedAt": "2026-12-20T16:40:00Z",
+    "totalElements": 14820,
+    "unplacedViews": 11,
+    "duplicateMarks": 4,
+    "unplacedRooms": 3
+  },
+  "issues": [
+    {
+      "id": "QA-001",
+      "severity": "Critical",
+      "category": "Rooms",
+      "discipline": "Architecture",
+      "level": "Level 01",
+      "elementId": "412894",
+      "familyType": "Room: 108 — Storage",
+      "check": "Unplaced Room",
+      "message": "Room has no valid location.",
+      "recommendation": "Place or delete room.",
+      "status": "Open"
+    }
+  ],
+  "sheets": []
+}</pre>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>All imported JSON and CSV files are processed locally in your browser.</span>
+    <span>Hosted on <a href="https://github.com/Fayaz2495/Fayaz2495.github.io" target="_blank" rel="noopener">GitHub Pages</a> · Revit QA/QC Dashboard</span>
+  </footer>
+
+  <!-- Slide-over Detail Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="issueDrawer" class="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="drawerTitle">
+    <div class="drawer-header">
+      <div>
+        <span id="drawerSeverity" class="badge badge-warning">Warning</span>
+        <h2 id="drawerTitle">Issue Details</h2>
+      </div>
+      <button id="closeDrawerBtn" class="btn btn-ghost btn-icon" type="button" aria-label="Close drawer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="detail-grid">
+        <div class="detail-item">
+          <label>Element ID</label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span id="drawerElementId" class="mono">—</span>
+            <button id="copyElementIdBtn" class="btn btn-sm" type="button">Copy ID</button>
+          </div>
+        </div>
+        <div class="detail-item">
+          <label>Category</label>
+          <div id="drawerCategory">—</div>
+        </div>
+        <div class="detail-item">
+          <label>Discipline</label>
+          <div id="drawerDiscipline">—</div>
+        </div>
+        <div class="detail-item">
+          <label>Level</label>
+          <div id="drawerLevel">—</div>
+        </div>
+        <div class="detail-item" style="grid-column:span 2">
+          <label>Family / Element</label>
+          <div id="drawerFamilyType">—</div>
+        </div>
+        <div class="detail-item">
+          <label>Status</label>
+          <div id="drawerStatus">—</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">Description</div>
+        <p id="drawerMessage" style="margin:0;color:var(--text-secondary)"></p>
+      </div>
+
+      <div class="callout">
+        <strong>Recommended Revit Fix</strong>
+        <span id="drawerRecommendation"></span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="dropOverlay" class="drop-overlay" aria-hidden="true">
+    <div class="drop-box">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <h2>Drop Revit QA/QC file to load</h2>
+      <p>Supports pyRevit JSON snapshots (.json) and schedule/warning exports (.csv)</p>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="js/sample-data.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
